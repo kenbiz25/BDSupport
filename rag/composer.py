@@ -259,20 +259,26 @@ class RagComposer:
         if image_path:
             query += f"\n[Image text]: {_image_to_text(image_path)}"
 
-        # 1b️⃣ Conversation memory hint (best-effort)
-        memory_summary = ""
+        # 1b️⃣ Conversation history hint (best-effort).
+        # Uses the last few raw messages straight from disk instead of asking the LLM to
+        # summarise them — that summary was a whole extra GPT round-trip on every message.
+        # Kept out of `query` so intent detection / KB retrieval see only the user's words.
+        history_text = ""
         try:
             if getattr(settings, "ENABLE_CONVERSATION_MEMORY", False) and session_id:
-                try:
-                    from core.memory.memory_service import ConversationMemory
-                    mem = ConversationMemory()
-                    memory_summary = mem.summarize(session_id) or ""
-                    if memory_summary:
-                        query = f"[Conversation summary]: {memory_summary}\n\n{query}"
-                except Exception:
-                    pass
+                from core.memory.memory_service import ConversationMemory
+                recent = ConversationMemory().get_recent(session_id, limit=9)
+                # The newest entry is the message being answered right now (flow saves it first).
+                if recent and recent[-1].get("role") == "user" and (recent[-1].get("text") or "").strip() == query:
+                    recent = recent[:-1]
+                lines = [
+                    f"{m.get('role')}: {(m.get('text') or '')[:400]}"
+                    for m in recent[-8:]
+                    if m.get("role") in ("user", "assistant") and m.get("text")
+                ]
+                history_text = "\n".join(lines)
         except Exception:
-            pass
+            history_text = ""
 
         # 2️⃣ Guardrails
         blocked, msg = _default_guardrails(query, self.safeguard)
@@ -364,7 +370,8 @@ class RagComposer:
             context_chunks,
             low_confidence=low_confidence,
             language=language,
-            session_id=session_id
+            session_id=session_id,
+            history_text=history_text,
         )
 
         clean_answer = _sanitize_text_ui(answer_text, self.brand)
@@ -384,8 +391,9 @@ class RagComposer:
         low_confidence: bool,
         language: Optional[str] = None,
         session_id: Optional[str] = None,
+        history_text: str = "",
     ) -> str:
-        context_text = "\n\n".join([c.get("text", "") for c in context_chunks if c.get("text")])
+        context_text ="\n\n".join([c.get("text", "") for c in context_chunks if c.get("text")])
 
         # Retrieve vector memory items if enabled and session_id provided
         memory_texts = []
@@ -403,6 +411,8 @@ class RagComposer:
             pass
 
         memory_section = ("Relevant memory:\n" + "\n".join(memory_texts) + "\n\n") if memory_texts else ""
+        if history_text:
+            memory_section = f"Recent conversation (oldest first):\n{history_text}\n\n" + memory_section
 
         # Bangla instruction — full reply in Bangla, enforced again at the chat_complete layer
         lang_instruction = ""

@@ -1,0 +1,99 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "REPORT_ISSUE",
+      "title": "Report a problem",
+      "terminal": true,
+      "success": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "Tell us what's wrong. It takes less than a minute."
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "app",
+            "label": "Which app?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "spice",
+                "title": "SPICE"
+              },
+              {
+                "id": "comemr",
+                "title": "ComEMR"
+              }
+            ]
+          },
+          {
+            "type": "Dropdown",
+            "name": "problem",
+            "label": "Problem type",
+            "required": true,
+            "data-source": [
+              {
+                "id": "login",
+                "title": "Can't log in / password"
+              },
+              {
+                "id": "sync",
+                "title": "Data not syncing"
+              },
+              {
+                "id": "patient",
+                "title": "Can't find a patient"
+              },
+              {
+                "id": "workflow",
+                "title": "Missing menu or workflow"
+              },
+              {
+                "id": "mistake",
+                "title": "Entered wrong data"
+              },
+              {
+                "id": "crash",
+                "title": "App slow or crashing"
+              },
+              {
+                "id": "other",
+                "title": "Something else"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "facility",
+            "label": "Facility / Upazila",
+            "input-type": "text",
+            "required": true
+          },
+          {
+            "type": "TextArea",
+            "name": "details",
+            "label": "Details (optional)",
+            "required": false,
+            "max-length": 500
+          },
+          {
+            "type": "Footer",
+            "label": "Submit",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "app": "${form.app}",
+                "problem": "${form.problem}",
+                "facility": "${form.facility}",
+                "details": "${form.details}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
