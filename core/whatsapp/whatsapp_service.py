@@ -59,6 +59,83 @@ class WhatsAppService:
         logger.error(f"Failed to send WhatsApp message after {self.max_retries} attempts: {last_exc}")
         return {"ok": False, "error": str(last_exc)}
 
+    def mark_read_and_typing(self, message_id: str) -> bool:
+        """Show blue ticks + "typing…" to the user immediately.
+
+        Best-effort and single-attempt: this is purely cosmetic, so it must never delay
+        the real reply with retries/backoff. WhatsApp clears the typing indicator when
+        the reply is sent (or after ~25s).
+        """
+        if not message_id:
+            return False
+        payload = {
+            "messaging_product": "whatsapp",
+            "status": "read",
+            "message_id": message_id,
+            "typing_indicator": {"type": "text"},
+        }
+        try:
+            resp = httpx.post(self.base_message_url, json=payload, headers=self._make_headers(), timeout=5.0)
+            if resp.status_code >= 400:
+                logger.warning(f"Typing indicator failed status={resp.status_code} body={resp.text}")
+                return False
+            return True
+        except Exception as e:
+            logger.warning(f"Typing indicator request error: {e}")
+            return False
+
+    def send_flow(
+        self,
+        user_id: str,
+        flow_id: str,
+        flow_token: str,
+        cta: str,
+        body: str,
+        first_screen: str,
+        mode: str = "published",
+    ) -> dict:
+        """Send a WhatsApp Flow (in-chat form) behind a single button."""
+        parameters = {
+            "flow_message_version": "3",
+            "flow_id": flow_id,
+            "flow_token": flow_token,
+            "flow_cta": cta[:30],
+            "flow_action": "navigate",
+            "flow_action_payload": {"screen": first_screen},
+        }
+        if mode == "draft":
+            parameters["mode"] = "draft"
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": user_id,
+            "type": "interactive",
+            "interactive": {
+                "type": "flow",
+                "body": {"text": body[:1024]},
+                "action": {"name": "flow", "parameters": parameters},
+            },
+        }
+        return self._send_payload(payload, self.base_message_url)
+
+    def send_buttons(self, user_id: str, body: str, buttons: list[tuple[str, str]]) -> dict:
+        """Send up to 3 quick-reply buttons. buttons = [(id, title), ...]; titles max 20 chars."""
+        payload = {
+            "messaging_product": "whatsapp",
+            "to": user_id,
+            "type": "interactive",
+            "interactive": {
+                "type": "button",
+                "body": {"text": body[:1024]},
+                "action": {
+                    "buttons": [
+                        {"type": "reply", "reply": {"id": bid[:256], "title": title[:20]}}
+                        for bid, title in buttons[:3]
+                    ]
+                },
+            },
+        }
+        return self._send_payload(payload, self.base_message_url)
+
     def upload_media(self, file_bytes: bytes, filename: str, mime_type: str) -> dict:
         """Upload a media file to WhatsApp via the Graph API media endpoint and return media id.
 

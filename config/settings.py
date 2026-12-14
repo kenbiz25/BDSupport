@@ -85,7 +85,8 @@ class Settings:
     OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
 
     # Default LLM (Chat)
-    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o")
+    # gpt-4o-mini: much faster replies for KB Q&A; set OPENAI_MODEL=gpt-4o for max quality
+    OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
     LLM_MODEL = os.getenv("LLM_MODEL", OPENAI_MODEL)
     LLM_TEMPERATURE = _to_float(os.getenv("LLM_TEMPERATURE"), 0.3)
     LLM_MAX_TOKENS = _to_int(os.getenv("LLM_MAX_TOKENS"), 300)
@@ -154,8 +155,23 @@ class Settings:
     # Path to the Excel file where tickets are saved
     TICKET_FILE_PATH = os.getenv("TICKET_FILE_PATH", "tickets.xlsx")
 
+    # ==================== WhatsApp Flows (one-tap issue report form) ====================
+    # Flow IDs come from scripts/publish_flows.py (or WhatsApp Manager → Flows). Leave
+    # empty to keep the old typed "describe your problem" behaviour.
+    WHATSAPP_WABA_ID = os.getenv("WHATSAPP_WABA_ID", "")
+    ISSUE_FLOW_ID_BN = os.getenv("ISSUE_FLOW_ID_BN", "")
+    ISSUE_FLOW_ID_EN = os.getenv("ISSUE_FLOW_ID_EN", "")
+    # "draft" lets you test an unpublished flow on your own phone; "published" for real users
+    ISSUE_FLOW_MODE = os.getenv("ISSUE_FLOW_MODE", "published")
+    # Language of the form when the user's message gives no clue (e.g. they typed "1")
+    ISSUE_FLOW_DEFAULT_LANGUAGE = os.getenv("ISSUE_FLOW_DEFAULT_LANGUAGE", "bn")
+
     # ==================== Vector Memory / DB Backends ====================
-    ENABLE_VECTOR_MEMORY = _to_bool(os.getenv("ENABLE_VECTOR_MEMORY"), True)
+    # Off by default: costs 2–3 extra embedding round-trips per message, and the recent
+    # conversation history already gives the LLM the context it needs.
+    ENABLE_VECTOR_MEMORY = _to_bool(os.getenv("ENABLE_VECTOR_MEMORY"), False)
+    # English per-word spell correction of user messages (slow; mangles product names)
+    ENABLE_SPELLCHECK = _to_bool(os.getenv("ENABLE_SPELLCHECK"), False)
     ENABLE_ENCRYPTED_VECTOR_DB = _to_bool(os.getenv("ENABLE_ENCRYPTED_VECTOR_DB"), False)
     VECTOR_DB_PATH = os.getenv("VECTOR_DB_PATH", "core/memory/vectors.db")
     VECTOR_DB_ENCRYPTION_KEY = os.getenv("VECTOR_DB_ENCRYPTION_KEY", None)

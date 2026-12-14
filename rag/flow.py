@@ -44,6 +44,47 @@ class BotFlow:
         self.whatsapp = whatsapp_service
         self._spell = None  # lazy-loaded on first use
         self._composer = composer
+        self.issue_flow = None  # core.flows.issue_flow.IssueFlow, attached by app.py
+
+    def _form_language(self, raw: str, use_bangla: bool, mem=None, session_id: Optional[str] = None) -> str:
+        """Bangla if they wrote Bangla; English if they wrote English words; otherwise
+        (e.g. typed "1") follow their earlier messages, then the configured default."""
+        if use_bangla:
+            return "bn"
+        if re.search(r"[A-Za-z]{2,}", raw or ""):
+            return "en"
+        try:
+            if mem and session_id:
+                for m in reversed(mem.get_recent(session_id, limit=10)):
+                    text = m.get("text") or ""
+                    if m.get("role") != "user" or not text.strip() or text.strip().isdigit():
+                        continue
+                    if self._detect_bangla(text):
+                        return "bn"
+                    if re.search(r"[A-Za-z]{2,}", text):
+                        return "en"
+        except Exception:
+            pass
+        default = getattr(settings, "ISSUE_FLOW_DEFAULT_LANGUAGE", "bn")
+        return default if default in ("bn", "en") else "en"
+
+    def _try_send_issue_form(self, user_id: str, raw: str, use_bangla: bool, mem, session_id) -> bool:
+        """Send the one-tap issue form if a Flow is configured. Returns True if sent."""
+        if self.issue_flow is None:
+            return False
+        try:
+            from core.flows import issue_flow as _if
+            if not _if.is_configured():
+                return False
+            lang = self._form_language(raw, use_bangla, mem, session_id)
+            if not self.issue_flow.send_form(user_id, lang):
+                return False
+            if mem and session_id:
+                mem.save_message(session_id, "assistant", "[Issue form sent]")
+            return True
+        except Exception:
+            logger.exception("Failed to send issue form")
+            return False
 
     @property
     def spell(self):
@@ -66,6 +107,10 @@ class BotFlow:
         """Return a (possibly) corrected message for downstream processing."""
         if not message:
             return ""
+        # Off by default: per-word correction is slow and "fixes" product terms
+        # (ComEMR, SPICE, ...) into other words. The LLM copes with typos itself.
+        if not getattr(settings, "ENABLE_SPELLCHECK", False):
+            return message
         if not self.spell:
             return message
 
@@ -343,6 +388,16 @@ class BotFlow:
         except Exception:
             pass
 
+        # Typed "report" / "সমস্যা" etc. -> open the one-tap issue form directly
+        try:
+            from core.flows.issue_flow import is_trigger
+            if is_trigger(raw) and self._try_send_issue_form(user_id, raw, use_bangla, mem, session_id):
+                if mem and session_id:
+                    mem.save_message(session_id, "system", "menu_consumed")
+                return "", {"issue_form_sent": True, "language": language}
+        except Exception:
+            pass
+
         # Resolution messages -> single closing reply + close marker
         if self._is_resolution_message(cleaned):
             outgoing = "Great — glad it’s working now. If you need anything else, just message me anytime."
@@ -409,6 +464,13 @@ class BotFlow:
                         from core.menu.menu_routing import process_menu_selection
                         sel = cleaned.strip().lower()
                         reply, meta = process_menu_selection(sel)
+
+                        # Option 1 "Report a System Issue" -> one-tap form instead of typing
+                        if meta.get("menu_selected") == "1" and self._try_send_issue_form(
+                            user_id, raw, use_bangla, mem, session_id
+                        ):
+                            mem.save_message(session_id, "system", "menu_consumed")
+                            return "", {**(meta or {}), "issue_form_sent": True, "language": language}
 
                         # Only treat as menu selection if menu_selected is not None
                         if meta.get("menu_selected") is not None:
@@ -567,19 +629,19 @@ class BotFlow:
         # Final formatting for WhatsApp
         outgoing = self._format_outgoing(outgoing)
 
+        # Send first so the user isn't kept waiting on the memory write
+        try:
+            self.whatsapp.send_message(user_id, message=outgoing)
+            logger.info(f"Sent reply to {user_id} | confidence={confidence:.3f} | citations={citations}")
+        except Exception as e:
+            logger.error(f"Failed sending message to {user_id}: {e}")
+
         # Save assistant response to memory (best-effort)
         try:
             if getattr(settings, "ENABLE_CONVERSATION_MEMORY", False) and mem and session_id:
                 mem.save_message(session_id, "assistant", outgoing)
         except Exception:
             pass
-
-        # Send message
-        try:
-            self.whatsapp.send_message(user_id, message=outgoing)
-            logger.info(f"Sent reply to {user_id} | confidence={confidence:.3f} | citations={citations}")
-        except Exception as e:
-            logger.error(f"Failed sending message to {user_id}: {e}")
 
         meta = meta or {}
         meta.setdefault("language", language)

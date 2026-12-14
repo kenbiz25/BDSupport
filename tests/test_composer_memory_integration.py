@@ -2,6 +2,9 @@ from rag.composer import RagComposer
 
 
 def test_composer_includes_memory_in_prompt(monkeypatch):
+    from config.settings import settings
+    monkeypatch.setattr(settings, "ENABLE_VECTOR_MEMORY", True)
+
     # Prepare composer
     composer = RagComposer()
 

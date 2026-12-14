@@ -1,0 +1,99 @@
+{
+  "version": "7.3",
+  "screens": [
+    {
+      "id": "REPORT_ISSUE",
+      "title": "সমস্যা জানান",
+      "terminal": true,
+      "success": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "কী সমস্যা হচ্ছে জানান। এক মিনিটও লাগবে না।"
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "app",
+            "label": "কোন অ্যাপ?",
+            "required": true,
+            "data-source": [
+              {
+                "id": "spice",
+                "title": "SPICE"
+              },
+              {
+                "id": "comemr",
+                "title": "ComEMR"
+              }
+            ]
+          },
+          {
+            "type": "Dropdown",
+            "name": "problem",
+            "label": "সমস্যার ধরন",
+            "required": true,
+            "data-source": [
+              {
+                "id": "login",
+                "title": "লগইন / পাসওয়ার্ড সমস্যা"
+              },
+              {
+                "id": "sync",
+                "title": "ডেটা সিঙ্ক হচ্ছে না"
+              },
+              {
+                "id": "patient",
+                "title": "রোগী খুঁজে পাচ্ছি না"
+              },
+              {
+                "id": "workflow",
+                "title": "মেনু/ওয়ার্কফ্লো দেখছি না"
+              },
+              {
+                "id": "mistake",
+                "title": "ভুল তথ্য দিয়েছি"
+              },
+              {
+                "id": "crash",
+                "title": "অ্যাপ ধীর / বন্ধ হয়ে যায়"
+              },
+              {
+                "id": "other",
+                "title": "অন্য সমস্যা"
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "facility",
+            "label": "কেন্দ্র / উপজেলা",
+            "input-type": "text",
+            "required": true
+          },
+          {
+            "type": "TextArea",
+            "name": "details",
+            "label": "বিস্তারিত (ঐচ্ছিক)",
+            "required": false,
+            "max-length": 500
+          },
+          {
+            "type": "Footer",
+            "label": "জমা দিন",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "app": "${form.app}",
+                "problem": "${form.problem}",
+                "facility": "${form.facility}",
+                "details": "${form.details}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

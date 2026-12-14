@@ -14,6 +14,9 @@ import shutil
 import tempfile
 import logging
 import base64
+import threading
+import time
+from collections import OrderedDict
 from datetime import datetime
 from typing import Optional, Tuple
 
@@ -37,6 +40,7 @@ from core.knowledge.store_faiss import FaissStore
 from core.llm.llm_service import LLMService
 from core.whatsapp.whatsapp_service import WhatsAppService
 from rag.flow import BotFlow
+from core.flows.issue_flow import IssueFlow
 
 # Optional legacy WhatsApp adapter
 try:
@@ -89,6 +93,8 @@ whatsapp_service = WhatsAppService(
 )
 
 bot = BotFlow(faiss_store, llm_service, whatsapp_service)
+issue_flow = IssueFlow(whatsapp_service, composer_getter=bot._get_composer)
+bot.issue_flow = issue_flow
 app.state.bot = bot
 
 # ============================================================
@@ -183,6 +189,30 @@ async def whatsapp_webhook_verify(request: Request):
 # WhatsApp Webhook (POST)
 # ============================================================
 
+_SEEN_MESSAGE_IDS: "OrderedDict[str, float]" = OrderedDict()
+_SEEN_TTL_SECONDS = 600
+_SEEN_MAX = 5000
+_seen_lock = threading.Lock()
+
+
+def _seen_before(message_id: Optional[str]) -> bool:
+    """True if this WhatsApp message id was already accepted in the last 10 minutes."""
+    if not message_id:
+        return False
+    now = time.monotonic()
+    with _seen_lock:
+        while _SEEN_MESSAGE_IDS:
+            oldest_id, ts = next(iter(_SEEN_MESSAGE_IDS.items()))
+            if now - ts > _SEEN_TTL_SECONDS or len(_SEEN_MESSAGE_IDS) > _SEEN_MAX:
+                _SEEN_MESSAGE_IDS.popitem(last=False)
+            else:
+                break
+        if message_id in _SEEN_MESSAGE_IDS:
+            return True
+        _SEEN_MESSAGE_IDS[message_id] = now
+        return False
+
+
 def _process_incoming_message(msg: dict, from_: str):
     """Runs off the request/response cycle (FastAPI executes sync background tasks in a
     thread pool), so one user's slow voice transcription or LLM call never blocks other
@@ -190,6 +220,14 @@ def _process_incoming_message(msg: dict, from_: str):
     """
     try:
         msg_type = msg.get("type")
+
+        # Instant feedback: blue ticks + "typing…" before any slow work starts.
+        if hasattr(whatsapp_service, "mark_read_and_typing"):
+            whatsapp_service.mark_read_and_typing(msg.get("id"))
+
+        # ---- ISSUE FORM: submitted form / Solved-Not solved buttons ----
+        if msg_type == "interactive" and issue_flow.handle_incoming(msg, from_):
+            return
 
         # ---- TEXT / INTERACTIVE ----
         body = (
@@ -264,6 +302,11 @@ async def whatsapp_webhook(
 
         if not from_:
             return JSONResponse(content={"status": "acknowledged"})
+
+        # Meta re-delivers webhooks it thinks failed; answer each message only once.
+        if _seen_before(msg.get("id")):
+            logger.info("Duplicate WhatsApp delivery ignored | id=%s", msg.get("id"))
+            return JSONResponse(content={"status": "duplicate"})
 
         # Respond to WhatsApp immediately; transcription/RAG/LLM work happens in the
         # background so this endpoint stays fast under concurrent load and WhatsApp
